@@ -8,37 +8,46 @@ Route::get('/', function () {
 })->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('dashboard', function () {
-        return Inertia::render('dashboard');
-    })->name('dashboard');
-/* Product Tab */
-    Route::get('product-list', function () {
-        return Inertia::render('product/ProductList');
-    })->name('product-list');
-/* Sales POS Tab */
-    Route::get('sales-pos', function () {
-        return Inertia::render('SalesPOS');
-    })->name('sales-pos');
-/* Inventory Tab */
-    Route::get('current-stock', function () {
-        return Inertia::render('inventory/CurrentStock');
-    })->name('current-stock');
-/* Customer Tab */
-    Route::get('customer-list', function () {
-        return Inertia::render('customer/CustomerList');
-    })->name('customer-list');
-/* Report Tab */
-    Route::get('daily-sales-summary', function () {
-        return Inertia::render('reports/DailySalesSummary');
-    })->name('daily-sales-summary');
-/* Return/Refunds */
-    Route::get('returns-refunds', function () {
-        return Inertia::render('ReturnsRefunds');
-    })->name('returns-refunds');
-/* User and Roles */
-    Route::get('user-list', function () {
-        return Inertia::render('usersandroles/UserList');
-    })->name('user-list');
+    /**
+     * Common for Cashier, Manager, Admin
+     */
+    Route::get('sales-pos', fn () => Inertia::render('SalesPOS'))
+        ->name('sales-pos')
+        ->middleware('role:cashier,manager,admin');
+
+    Route::get('returns-refunds', fn () => Inertia::render('ReturnsRefunds'))
+        ->name('returns-refunds')
+        ->middleware('role:cashier,manager,admin');
+
+    /**
+     * Manager + Admin Access
+     */
+    Route::get('dashboard', fn () => Inertia::render('dashboard'))
+        ->name('dashboard')
+        ->middleware('role:manager,admin');
+
+    Route::get('product-list', fn () => Inertia::render('product/ProductList'))
+        ->name('product-list')
+        ->middleware('role:manager,admin');
+
+    Route::get('current-stock', fn () => Inertia::render('inventory/CurrentStock'))
+        ->name('current-stock')
+        ->middleware('role:manager,admin');
+
+    Route::get('customer-list', fn () => Inertia::render('customer/CustomerList'))
+        ->name('customer-list')
+        ->middleware('role:manager,admin');
+
+    Route::get('daily-sales-summary', fn () => Inertia::render('reports/DailySalesSummary'))
+        ->name('daily-sales-summary')
+        ->middleware('role:manager,admin');
+
+    /**
+     * Admin Only
+     */
+    Route::get('user-list', fn () => Inertia::render('usersandroles/UserList'))
+        ->name('user-list')
+        ->middleware('role:admin');
 });
 
 require __DIR__.'/settings.php';
