@@ -21,16 +21,31 @@ class ProductController extends Controller
             });
         }
 
-        if ($category = $request->get('category')) {
-            $query->where('category_id', $category);
+        if ($categoryName = $request->get('category')) {
+            $query->whereHas('category', function ($q) use ($categoryName) {
+                $q->where('name', 'like', "%{$categoryName}%");
+            });
         }
 
         $sortField = $request->get('sortField', 'id');
         $sortOrder = $request->get('sortOrder', 'asc');
         $query->orderBy($sortField, $sortOrder);
 
+        $products = $query->get()->map(function ($product) {
+            return [
+                'id' => $product->id,
+                'name' => $product->name,
+                'sku' => $product->sku,
+                'description' => $product->description,
+                'price' => $product->price,
+                'stock' => $product->stock,
+                'is_active' => $product->is_active,
+                'category' => $product->category ? $product->category->name : '',
+            ];
+        });
+
         return response()->json([
-            'data' => $query->get(),
+            'data' => $products,
             'total' => $query->count(),
         ]);
     }
