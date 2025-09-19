@@ -3,7 +3,6 @@
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
-use App\Models\Product;
 
 Route::get('/', function () {
     return Inertia::render('welcome');
@@ -32,6 +31,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('product-list')
         ->middleware('role:manager,admin');
 
+    Route::get('categories', fn () => Inertia::render('product/Categories'))
+        ->name('categories')
+        ->middleware('role:manager,admin');
+
     Route::get('current-stock', fn () => Inertia::render('inventory/CurrentStock'))
         ->name('current-stock')
         ->middleware('role:manager,admin');
@@ -55,4 +58,3 @@ Route::middleware(['auth', 'verified'])->group(function () {
 require __DIR__.'/settings.php';
 require __DIR__.'/auth.php';
 require __DIR__.'/products.php';
-require __DIR__.'/categories.php';

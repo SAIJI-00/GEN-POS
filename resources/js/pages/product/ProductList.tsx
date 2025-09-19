@@ -16,25 +16,25 @@ import {
     Drawer,
     FormControl,
     FormControlLabel,
+    IconButton,
     InputLabel,
     ListItemIcon,
     ListItemText,
     Menu,
     MenuItem,
     MenuItem as MuiMenuItem,
-    IconButton,
-    Tooltip,
     Select,
     Snackbar,
     TextField,
     ThemeProvider,
+    Tooltip,
     Typography,
     useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { DataGrid, GridColDef, GridRenderCellParams } from '@mui/x-data-grid';
 import axios from 'axios';
-import { BookOpen, ClipboardPen, EllipsisVertical, Filter, RefreshCw, Trash2 } from 'lucide-react';
+import { Edit, EllipsisVertical, Eye, Filter, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 // Small local ActionsMenu component used by ProductList
@@ -57,7 +57,7 @@ function ActionsMenu({
     const open = Boolean(anchorEl);
 
     return (
-        <div className="mr-2 mb-2 w-max bg-white dark:bg-neutral-900 flex items-center justify-center">
+        <div className="mr-2 mb-2 flex w-max items-center justify-center bg-white dark:bg-neutral-900">
             <Tooltip title="Other options">
                 <IconButton aria-label="Other options" size="small" onClick={(e) => setAnchorEl(e.currentTarget)}>
                     <EllipsisVertical size={18} />
@@ -95,7 +95,7 @@ function ActionsMenu({
                     disabled={loading || deleting}
                 >
                     <ListItemIcon>
-                        <ClipboardPen size={16} />
+                        <Plus size={16} />
                     </ListItemIcon>
                     <ListItemText>Create</ListItemText>
                 </MuiMenuItem>
@@ -109,8 +109,8 @@ interface Product {
     name: string;
     sku: string;
     description: string;
-    price: number;
-    stock: number;
+    price: number | null;
+    stock: number | null;
     is_active: boolean;
     category: string | null;
     category_id?: number | null;
@@ -147,7 +147,7 @@ export default function ProductList() {
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [createDialogOpen, setCreateDialogOpen] = useState(false);
-    const [createForm, setCreateForm] = useState<Partial<Product>>({ is_active: true, price: 0, stock: 0 });
+    const [createForm, setCreateForm] = useState<Partial<Product>>({ is_active: true });
     const [creating, setCreating] = useState(false);
     const [editDialogOpen, setEditDialogOpen] = useState(false);
     const [editForm, setEditForm] = useState<Partial<Product>>({});
@@ -189,10 +189,17 @@ export default function ProductList() {
     useEffect(() => {
         axios
             .get('/api/categories')
-            .then((res) => setCategories(res.data))
+            .then((res) => {
+                // API may return { data: [...], total } or an array directly.
+                const payload = res?.data ?? res;
+                if (Array.isArray(payload)) setCategories(payload);
+                else if (Array.isArray(payload.data)) setCategories(payload.data);
+                else setCategories([]);
+            })
             .catch((err) => {
                 const e = err as any;
                 console.error('Error fetching categories:', e?.message ?? e);
+                setCategories([]);
             });
     }, []);
 
@@ -236,16 +243,14 @@ export default function ProductList() {
         try {
             const payload = {
                 name: editForm.name,
-                sku: editForm.sku,
-                description: editForm.description,
+                sku: editForm.sku?.trim() || 'N/A',
+                description: editForm.description?.trim() || 'N/A',
                 price: editForm.price,
                 stock: editForm.stock,
                 is_active: editForm.is_active,
                 category_id: editForm.category_id ?? null,
             };
-
             const res = await axios.patch(`/products/${editForm.id}`, payload);
-
             // update local rows (simpler: refetch)
             await fetchProducts();
             setEditDialogOpen(false);
@@ -263,22 +268,55 @@ export default function ProductList() {
         setTimeout(() => setSelectedRow(null), 300);
     };
 
-    const fetchProducts = async () => {
+    const fetchProducts = async (
+        overrides: {
+            search?: string;
+            sku?: string;
+            min_price?: string | number;
+            max_price?: string | number;
+            category_id?: string | number;
+            is_active?: string;
+        } | null = null,
+    ) => {
         setLoading(true);
         try {
             const params: any = {};
-            if (nameFilter) params.search = nameFilter;
-            if (skuFilter) params.sku = skuFilter;
-            if (minPriceFilter !== '') params.min_price = minPriceFilter;
-            if (maxPriceFilter !== '') params.max_price = maxPriceFilter;
-            if (categoryFilter !== '') params.category_id = typeof categoryFilter === 'string' ? Number(categoryFilter) : categoryFilter;
-            if (activeFilter !== 'any') params.is_active = activeFilter === '1' ? 1 : 0;
+
+            // prefer explicit overrides when provided
+            const useSearch = overrides && Object.prototype.hasOwnProperty.call(overrides, 'search') ? overrides.search : nameFilter;
+
+            const useSku = overrides && Object.prototype.hasOwnProperty.call(overrides, 'sku') ? overrides.sku : skuFilter;
+
+            const useMinPrice = overrides && Object.prototype.hasOwnProperty.call(overrides, 'min_price') ? overrides.min_price : minPriceFilter;
+
+            const useMaxPrice = overrides && Object.prototype.hasOwnProperty.call(overrides, 'max_price') ? overrides.max_price : maxPriceFilter;
+
+            const useCategory = overrides && Object.prototype.hasOwnProperty.call(overrides, 'category_id') ? overrides.category_id : categoryFilter;
+
+            const useActive = overrides && Object.prototype.hasOwnProperty.call(overrides, 'is_active') ? overrides.is_active : activeFilter;
+
+            // apply only if truthy / not default
+            if (useSearch) params.search = useSearch;
+            if (useSku) params.sku = useSku;
+            if (useMinPrice !== '') params.min_price = useMinPrice;
+            if (useMaxPrice !== '') params.max_price = useMaxPrice;
+            if (useCategory !== '') params.category_id = typeof useCategory === 'string' ? Number(useCategory) : useCategory;
+            if (useActive !== 'any') params.is_active = useActive === '1' ? 1 : 0;
 
             const res = await axios.get('/api/products', { params });
-            setRows(res.data.data || []);
+
+            const payload = res?.data ?? res;
+            let items: any[] = [];
+            if (Array.isArray(payload)) items = payload;
+            else if (payload && Array.isArray(payload.data)) items = payload.data;
+            else if (payload && payload.id) items = [payload];
+            else if (payload && payload.data && payload.data.id) items = [payload.data];
+
+            setRows(items);
         } catch (err) {
             const e = err as any;
             console.error('Error fetching products:', e?.message ?? e);
+            showSnack('Failed to fetch products', 'error');
         } finally {
             setLoading(false);
         }
@@ -311,9 +349,9 @@ export default function ProductList() {
         try {
             const payload = {
                 name: createForm.name,
-                sku: createForm.sku,
-                description: createForm.description,
-                price: createForm.price ?? 0,
+                sku: createForm.sku?.trim() || 'N/A',
+                description: createForm.description?.trim() || 'N/A',
+                price: createForm.price,
                 stock: createForm.stock ?? 0,
                 is_active: createForm.is_active ?? true,
                 category_id: createForm.category_id ?? null,
@@ -322,7 +360,7 @@ export default function ProductList() {
             await axios.post('/products', payload);
             await fetchProducts();
             setCreateDialogOpen(false);
-            setCreateForm({ is_active: true, price: 0, stock: 0 });
+            setCreateForm({ is_active: true, stock: 0 });
             showSnack('Product created successfully.', 'success');
         } catch (err) {
             const e = err as any;
@@ -383,15 +421,10 @@ export default function ProductList() {
             disableColumnMenu: true,
             renderCell: (params: GridRenderCellParams) => (
                 <div className="flex h-full w-full flex-row items-center justify-center gap-1">
-                    <Button
-                        variant="outlined"
-                        color="warning"
-                        onClick={() => handleOpenEditDialog(params.row)}
-                        startIcon={<ClipboardPen size={18} />}
-                    >
+                    <Button variant="outlined" color="warning" onClick={() => handleOpenEditDialog(params.row)} startIcon={<Edit size={18} />}>
                         edit
                     </Button>
-                    <Button variant="outlined" color="info" onClick={() => handleOpenViewDialog(params.row)} startIcon={<BookOpen size={18} />}>
+                    <Button variant="outlined" color="info" onClick={() => handleOpenViewDialog(params.row)} startIcon={<Eye size={18} />}>
                         view
                     </Button>
                 </div>
@@ -427,15 +460,23 @@ export default function ProductList() {
                                 onCreate={() => setCreateDialogOpen(true)}
                             />
                         </div>
-                        <DataGrid
-                            rows={rows}
-                            columns={columns}
-                            loading={loading}
-                            pagination
-                            pageSizeOptions={[10, 20, 40, rows.length]}
-                            paginationModel={paginationModel}
-                            onPaginationModelChange={(model) => setPaginationModel(model)}
-                        />
+                        {(() => {
+                            const baseOptions = [10, 20, 40];
+                            const total = rows?.length ?? 0;
+                            const options = [...baseOptions];
+                            if (total > 0 && !options.includes(total)) options.push(total);
+                            return (
+                                <DataGrid
+                                    rows={rows}
+                                    columns={columns}
+                                    loading={loading}
+                                    pagination
+                                    pageSizeOptions={options}
+                                    paginationModel={paginationModel}
+                                    onPaginationModelChange={(model) => setPaginationModel(model)}
+                                />
+                            );
+                        })()}
                     </ThemeProvider>
                 </div>
             </div>
@@ -538,28 +579,21 @@ export default function ProductList() {
                         <div className="flex justify-end gap-2">
                             <Button
                                 onClick={() => {
-                                    // Restore previous table state if available, otherwise clear filters and refetch
-                                    if (prevRows) {
-                                        setRows(prevRows);
-                                        if (prevPaginationModel) setPaginationModel(prevPaginationModel);
-                                        if (prevSelectedIds) setSelectedIds(prevSelectedIds);
-                                        // clear current filters
-                                        setNameFilter('');
-                                        setSkuFilter('');
-                                        setMinPriceFilter('');
-                                        setMaxPriceFilter('');
-                                        setCategoryFilter('');
-                                        setActiveFilter('any');
-                                        setFiltersOpen(false);
-                                    } else {
-                                        setNameFilter('');
-                                        setSkuFilter('');
-                                        setMinPriceFilter('');
-                                        setMaxPriceFilter('');
-                                        setCategoryFilter('');
-                                        setActiveFilter('any');
-                                        fetchProducts();
-                                    }
+                                    setNameFilter('');
+                                    setSkuFilter('');
+                                    setMinPriceFilter('');
+                                    setMaxPriceFilter('');
+                                    setCategoryFilter('');
+                                    setActiveFilter('any');
+                                    setFiltersOpen(false);
+                                    void fetchProducts({
+                                        search: '',
+                                        sku: '',
+                                        min_price: '',
+                                        max_price: '',
+                                        category_id: '',
+                                        is_active: 'any',
+                                    });
                                 }}
                             >
                                 Reset
@@ -591,7 +625,7 @@ export default function ProductList() {
                             <TextField
                                 sx={{ mt: 2 }}
                                 fullWidth
-                                label="Name"
+                                label="Name (required)"
                                 value={editForm.name ?? ''}
                                 onChange={(e) => setEditForm((s) => ({ ...s, name: e.target.value }))}
                             />
@@ -613,18 +647,22 @@ export default function ProductList() {
                                 <TextField
                                     sx={{ mt: 2 }}
                                     type="number"
-                                    label="Price"
-                                    value={editForm.price ?? 0}
-                                    onChange={(e) => setEditForm((s) => ({ ...s, price: Number(e.target.value) }))}
+                                    label="Price (required)"
+                                    value={editForm.price ?? ''}
+                                    onChange={(e) =>
+                                        setEditForm((s) => ({
+                                            ...s,
+                                            price: e.target.value === '' ? null : Number(e.target.value),
+                                        }))
+                                    }
                                 />
-                                {/* <TextField sx={{ mt: 2 }} type="number" label="Stock" value={editForm.stock ?? 0} onChange={(e) => setEditForm((s) => ({ ...s, stock: Number(e.target.value) }))} /> */}
                             </div>
                             <FormControl fullWidth sx={{ mt: 1 }}>
-                                <InputLabel id="category-label">Category</InputLabel>
+                                <InputLabel id="category-label">Category (required)</InputLabel>
                                 <Select
                                     labelId="category-label"
                                     value={editForm.category_id ?? ''}
-                                    label="Category"
+                                    label="Category (required)"
                                     onChange={(e) => setEditForm((s) => ({ ...s, category_id: Number(e.target.value) }))}
                                 >
                                     <MenuItem value="">-</MenuItem>
@@ -656,7 +694,7 @@ export default function ProductList() {
                             variant="contained"
                             disabled={saving}
                             color="primary"
-                            startIcon={saving ? <CircularProgress size={18} /> : null}
+                            startIcon={saving ? <CircularProgress size={18} /> : <Edit size={16} />}
                         >
                             {saving ? 'Saving...' : 'Save'}
                         </Button>
@@ -673,7 +711,7 @@ export default function ProductList() {
                             <TextField
                                 sx={{ mt: 2 }}
                                 fullWidth
-                                label="Name"
+                                label="Name (required)"
                                 value={createForm.name ?? ''}
                                 onChange={(e) => setCreateForm((s) => ({ ...s, name: e.target.value }))}
                             />
@@ -695,24 +733,34 @@ export default function ProductList() {
                                 <TextField
                                     sx={{ mt: 2 }}
                                     type="number"
-                                    label="Price"
-                                    value={createForm.price ?? 0}
-                                    onChange={(e) => setCreateForm((s) => ({ ...s, price: Number(e.target.value) }))}
+                                    label="Price (required)"
+                                    value={createForm.price ?? ''} // keep blank if not set
+                                    onChange={(e) =>
+                                        setCreateForm((s) => ({
+                                            ...s,
+                                            price: e.target.value === '' ? null : Number(e.target.value),
+                                        }))
+                                    }
                                 />
                                 <TextField
                                     sx={{ mt: 2 }}
                                     type="number"
                                     label="Stock"
-                                    value={createForm.stock ?? 0}
-                                    onChange={(e) => setCreateForm((s) => ({ ...s, stock: Number(e.target.value) }))}
+                                    value={createForm.stock ?? ''}
+                                    onChange={(e) =>
+                                        setCreateForm((s) => ({
+                                            ...s,
+                                            stock: e.target.value === '' ? null : Number(e.target.value),
+                                        }))
+                                    }
                                 />
                             </div>
                             <FormControl fullWidth sx={{ mt: 1 }}>
-                                <InputLabel id="create-category-label">Category</InputLabel>
+                                <InputLabel id="create-category-label">Category (required)</InputLabel>
                                 <Select
                                     labelId="create-category-label"
                                     value={createForm.category_id ?? ''}
-                                    label="Category"
+                                    label="Category (required)"
                                     onChange={(e) => setCreateForm((s) => ({ ...s, category_id: Number(e.target.value) }))}
                                 >
                                     <MenuItem value="">-</MenuItem>
@@ -744,7 +792,7 @@ export default function ProductList() {
                             variant="contained"
                             disabled={creating}
                             color="primary"
-                            startIcon={creating ? <CircularProgress size={18} /> : null}
+                            startIcon={creating ? <CircularProgress size={18} /> : <Plus size={16} />}
                         >
                             {creating ? 'Creating...' : 'Create'}
                         </Button>

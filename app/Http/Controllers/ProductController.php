@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
@@ -53,10 +54,10 @@ class ProductController extends Controller
             $query->where('price', '<=', $request->get('max_price'));
         }
 
-    // Default to newest first
-    $sortField = $request->get('sortField', 'created_at');
-    $sortOrder = $request->get('sortOrder', 'desc');
-    $query->orderBy($sortField, $sortOrder);
+        // Default to newest first
+        $sortField = $request->get('sortField', 'created_at');
+        $sortOrder = $request->get('sortOrder', 'desc');
+        $query->orderBy($sortField, $sortOrder);
 
         $products = $query->get()->map(function ($product) {
             return [
@@ -120,18 +121,37 @@ class ProductController extends Controller
 
     public function update(Request $request, Product $product)
     {
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'sku' => 'required|string|max:255|unique:products,sku,' . $product->id,
-            'description' => 'nullable|string',
-            'price' => 'required|numeric|min:0',
-            'stock' => 'required|integer|min:0',
-            'is_active' => 'boolean',
-            'category_id' => 'nullable|integer|exists:categories,id',
-        ]);
+        $request->validate(
+            [
+                'name' => [
+                    'required',
+                    'string',
+                    'max:255',
+                    Rule::unique('products', 'name')->ignore($product->id),
+                ],
+                'sku' => [
+                    'nullable',
+                    'string',
+                    'max:255',
+                    Rule::unique('products', 'sku')
+                        ->ignore($product->id)
+                        ->where(function ($query) {
+                            $query->where('sku', '!=', 'N/A');
+                        }),
+                ],
+                'description' => 'nullable|string',
+                'price' => 'required|numeric|min:0',
+                'is_active' => 'boolean',
+                'category_id' => 'required|integer|exists:categories,id',
+            ],
+            [],
+            [
+                'category_id' => 'category',
+            ]
+        );
 
         try {
-            $product->fill($request->only(['name', 'sku', 'description', 'price', 'stock', 'is_active', 'category_id']));
+            $product->fill($request->only(['name', 'sku', 'description', 'price', 'is_active', 'category_id']));
             $product->save();
 
             return response()->json(['message' => 'Product updated successfully.', 'product' => $product], 200);
@@ -146,15 +166,29 @@ class ProductController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'sku' => 'required|string|max:255|unique:products,sku',
-            'description' => 'nullable|string',
-            'price' => 'required|numeric|min:0',
-            'stock' => 'required|integer|min:0',
-            'is_active' => 'boolean',
-            'category_id' => 'nullable|integer|exists:categories,id',
-        ]);
+        $request->validate(
+            [
+                'name' => 'required|string|max:255|unique:products,name',
+                'sku' => [
+                    'nullable',
+                    'string',
+                    'max:255',
+                    Rule::unique('products', 'sku')
+                        ->where(function ($query) {
+                            $query->where('sku', '!=', 'N/A');
+                        }),
+                ],
+                'description' => 'nullable|string',
+                'price' => 'required|numeric|min:0',
+                'stock' => 'nullable|integer|min:0',
+                'is_active' => 'boolean',
+                'category_id' => 'required|integer|exists:categories,id',
+            ],
+            [],
+            [
+                'category_id' => 'category',
+            ]
+        );
 
         try {
             $product = Product::create($request->only(['name', 'sku', 'description', 'price', 'stock', 'is_active', 'category_id']));
