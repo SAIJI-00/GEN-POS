@@ -1,4 +1,5 @@
 import { getBWDataGridTheme } from '@/components/theme/dataGridThemes';
+import CategoryDialog from '@/components/dialogs/CategoryDialog';
 import AppLayout from '@/layouts/app-layout';
 import { categories as categoriesRoute } from '@/routes';
 import { BreadcrumbItem } from '@/types';
@@ -111,7 +112,6 @@ interface Category {
     name: string;
     description?: string | null;
     created_at?: string | null;
-    // API sometimes returns `added` instead of `created_at` (see controller mapping)
     added?: string | null;
 }
 
@@ -125,19 +125,22 @@ export default function Categories() {
     // const [viewDialogOpen, setViewDialogOpen] = useState(false);
     const [selectedRow, setSelectedRow] = useState<Category | null>(null);
     const [editDialogOpen, setEditDialogOpen] = useState(false);
-    const [editForm, setEditForm] = useState<Partial<Category>>({});
-    const [editing, setEditing] = useState(false);
+
+    const [editForm, setEditForm] = useState<Category | null>(null);
+
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [createDialogOpen, setCreateDialogOpen] = useState(false);
-    const [createForm, setCreateForm] = useState<Partial<Category>>({});
-    const [creating, setCreating] = useState(false);
 
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [nameFilter, setNameFilter] = useState('');
     const [descriptionFilter, setDescriptionFilter] = useState('');
     const [addedFromFilter, setAddedFromFilter] = useState('');
     const [addedToFilter, setAddedToFilter] = useState('');
+
+    // zoom image state
+    const [zoomImage, setZoomImage] = useState<string | null>(null);
+
     // today's date in YYYY-MM-DD to prevent selecting future dates
     const getTodayString = () => {
         const d = new Date();
@@ -196,7 +199,7 @@ export default function Categories() {
                 items = [payload]; // single-object response
             else if (payload && payload.data && payload.data.id) items = [payload.data]; // single-object in data
 
-            console.debug('fetchCategories payload:', payload, 'normalized items:', items);
+            // console.debug('fetchCategories payload:', payload, 'normalized items:', items);
 
             const formatDate = (raw: string | null) => {
                 if (!raw) return null;
@@ -219,7 +222,7 @@ export default function Categories() {
                 };
             });
 
-            console.log('Setting categories rows:', normalized);
+            // console.log('Setting categories rows:', normalized);
             setRows(normalized);
         } catch (err) {
             const e = err as any;
@@ -236,24 +239,6 @@ export default function Categories() {
 
     const handleToggleAll = () => {
         setSelectedIds(selectedIds.length === rows.length ? [] : rows.map((r) => r.id));
-    };
-
-    const handleOpenCreateDialog = () => setCreateDialogOpen(true);
-
-    const handleCreate = async () => {
-        setCreating(true);
-        try {
-            await axios.post('/categories', { name: createForm.name, description: createForm.description?.trim() || "N/A" });
-            await fetchCategories();
-            setCreateDialogOpen(false);
-            setCreateForm({});
-            showSnack('Category created', 'success');
-        } catch (err) {
-            const e = err as any;
-            showSnack(e?.response?.data?.message ?? e?.message ?? 'Failed to create category', 'error');
-        } finally {
-            setCreating(false);
-        }
     };
 
     const handleConfirmDelete = async () => {
@@ -273,23 +258,6 @@ export default function Categories() {
         }
     };
 
-    const handleSaveEdit = async () => {
-        if (!selectedRow) return;
-        setEditing(true);
-        try {
-            await axios.patch(`/categories/${selectedRow.id}`, { name: editForm.name, description: editForm.description?.trim() || "N/A" });
-            showSnack('Category updated', 'success');
-            setEditDialogOpen(false);
-            setSelectedRow(null);
-            setEditForm({});
-            await fetchCategories();
-        } catch (err) {
-            const e = err as any;
-            showSnack(e?.response?.data?.message ?? e?.message ?? 'Failed to update category', 'error');
-        } finally {
-            setEditing(false);
-        }
-    };
 
     const columns: GridColDef<Category>[] = [
         {
@@ -330,8 +298,9 @@ export default function Categories() {
                         variant="outlined"
                         color="warning"
                         onClick={() => {
-                            setSelectedRow(params.row as Category);
-                            setEditForm(params.row as Partial<Category>);
+                            setSelectedRow(params.row);
+                            console.log('Selected row for edit:', params.row);
+                            setEditForm(params.row);
                             setEditDialogOpen(true);
                         }}
                         startIcon={<Edit size={16} />}
@@ -467,78 +436,29 @@ export default function Categories() {
             </div>
 
             {/* Create Dialog */}
-            <ThemeProvider theme={dialogTheme}>
-                <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} fullScreen={fullScreen} maxWidth="sm" fullWidth>
-                    <DialogTitle>Create Category</DialogTitle>
-                    <DialogContent dividers>
-                        <div className="mt-1 space-y-3">
-                            <TextField
-                                fullWidth
-                                label="Name (required)"
-                                value={createForm.name ?? ''}
-                                onChange={(e) => setCreateForm((s) => ({ ...s, name: e.target.value }))}
-                                sx={{ mb: 1.5 }}
-                            />
-                            <TextField
-                                fullWidth
-                                label="Description"
-                                value={createForm.description ?? ''}
-                                onChange={(e) => setCreateForm((s) => ({ ...s, description: e.target.value }))}
-                            />
-                        </div>
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setCreateDialogOpen(false)} disabled={creating}>
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleCreate}
-                            variant="contained"
-                            disabled={creating}
-                            startIcon={creating ? <CircularProgress size={18} /> : <Plus size={16} />}
-                        >
-                            {creating ? 'Creating...' : 'Create'}
-                        </Button>
-                    </DialogActions>
-                </Dialog>
-            </ThemeProvider>
+            <CategoryDialog
+                open={createDialogOpen}
+                onClose={() => setCreateDialogOpen(false)}
+                onSaved={fetchCategories}
+                fullScreen={fullScreen}
+                dialogTheme={dialogTheme}
+                showSnack={showSnack}
+                zoomImage={setZoomImage}
+                category={null}
+            />
+
 
             {/* Edit Dialog */}
-            <ThemeProvider theme={dialogTheme}>
-                <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} fullScreen={fullScreen} maxWidth="sm" fullWidth>
-                    <DialogTitle>Edit Category</DialogTitle>
-                    <DialogContent dividers>
-                        <div className="mt-1 space-y-3">
-                            <TextField
-                                fullWidth
-                                label="Name (required)"
-                                value={editForm.name ?? ''}
-                                onChange={(e) => setEditForm((s) => ({ ...s, name: e.target.value }))}
-                                sx={{ mb: 1.5 }}
-                            />
-                            <TextField
-                                fullWidth
-                                label="Description"
-                                value={editForm.description ?? ''}
-                                onChange={(e) => setEditForm((s) => ({ ...s, description: e.target.value }))}
-                            />
-                        </div>
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setEditDialogOpen(false)} disabled={editing}>
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleSaveEdit}
-                            variant="contained"
-                            disabled={editing}
-                            startIcon={editing ? <CircularProgress size={18} /> : <Edit size={16} />}
-                        >
-                            {editing ? 'Saving...' : 'Save'}
-                        </Button>
-                    </DialogActions>
-                </Dialog>
-            </ThemeProvider>
+            <CategoryDialog
+                open={editDialogOpen}
+                onClose={() => setEditDialogOpen(false)}
+                onSaved={fetchCategories}
+                fullScreen={fullScreen}
+                dialogTheme={dialogTheme}
+                showSnack={showSnack}
+                zoomImage={setZoomImage}
+                category={editForm} 
+            />
 
             {/* Confirm Delete */}
             <ThemeProvider theme={dialogTheme}>

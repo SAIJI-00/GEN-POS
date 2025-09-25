@@ -22,6 +22,7 @@ class Product extends Model
         'category_id',
         'created_by',
         'updated_by',
+        'product_image',
     ];
 
     // 🔹 Relationships

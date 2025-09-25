@@ -63,6 +63,7 @@ class ProductController extends Controller
             return [
                 'id' => $product->id,
                 'name' => $product->name,
+                'product_image' => $product->product_image,
                 'sku' => $product->sku,
                 'description' => $product->description,
                 'price' => $product->price,
@@ -123,6 +124,7 @@ class ProductController extends Controller
     {
         $request->validate(
             [
+                'product_image' => 'nullable|image|mimes:jpg,jpeg,png,gif|max:2048',
                 'name' => [
                     'required',
                     'string',
@@ -152,12 +154,26 @@ class ProductController extends Controller
 
         try {
             $product->fill($request->only(['name', 'sku', 'description', 'price', 'is_active', 'category_id']));
+
+            if ($request->hasFile('product_image')) {
+                $path = $request->file('product_image')->store('products', 'public');
+                $product->product_image = $path;
+            }
             $product->save();
 
-            return response()->json(['message' => 'Product updated successfully.', 'product' => $product], 200);
+            return response()->json([
+                'message' => 'Product updated successfully.',
+                'product' => $product
+            ], 200);
         } catch (\Exception $e) {
-            Log::error('Failed to update product', ['id' => $product->id, 'error' => $e->getMessage()]);
-            return response()->json(['message' => 'Failed to update product.', 'error' => $e->getMessage()], 500);
+            Log::error('Failed to update product', [
+                'id' => $product->id,
+                'error' => $e->getMessage()
+            ]);
+            return response()->json([
+                'message' => 'Failed to update product.',
+                'error' => $e->getMessage()
+            ], 500);
         }
     }
 
@@ -168,6 +184,7 @@ class ProductController extends Controller
     {
         $request->validate(
             [
+                'product_image' => 'nullable|image|mimes:jpg,jpeg,png,gif|max:2048',
                 'name' => 'required|string|max:255|unique:products,name',
                 'sku' => [
                     'nullable',
@@ -191,12 +208,37 @@ class ProductController extends Controller
         );
 
         try {
-            $product = Product::create($request->only(['name', 'sku', 'description', 'price', 'stock', 'is_active', 'category_id']));
+            $product = new Product($request->only([
+                'name',
+                'sku',
+                'description',
+                'price',
+                'stock',
+                'is_active',
+                'category_id'
+            ]));
 
-            return response()->json(['message' => 'Product created successfully.', 'product' => $product], 201);
+            if ($request->hasFile('product_image')) {
+                $path = $request->file('product_image')->store('products', 'public');
+                $product->product_image = $path;
+            }
+
+            $product->save();
+
+            return response()->json([
+                'message' => 'Product created successfully.',
+                'product' => $product
+            ], 201);
         } catch (\Exception $e) {
-            Log::error('Failed to create product', ['error' => $e->getMessage(), 'input' => $request->all()]);
-            return response()->json(['message' => 'Failed to create product.', 'error' => $e->getMessage()], 500);
+            Log::error('Failed to create product', [
+                'error' => $e->getMessage(),
+                'input' => $request->all()
+            ]);
+            return response()->json([
+                'message' => 'Failed to create product.',
+                'error' => $e->getMessage()
+            ], 500);
         }
     }
+
 }

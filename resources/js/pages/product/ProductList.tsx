@@ -1,3 +1,4 @@
+import ProductDialog from '@/components/dialogs/ProductDialog';
 import { getBWDataGridTheme } from '@/components/theme/dataGridThemes';
 import AppLayout from '@/layouts/app-layout';
 import { productList } from '@/routes';
@@ -7,7 +8,6 @@ import {
     Alert,
     Button,
     Checkbox,
-    CircularProgress,
     createTheme,
     Dialog,
     DialogActions,
@@ -15,7 +15,6 @@ import {
     DialogTitle,
     Drawer,
     FormControl,
-    FormControlLabel,
     IconButton,
     InputLabel,
     ListItemIcon,
@@ -109,6 +108,7 @@ interface Product {
     name: string;
     sku: string;
     description: string;
+    product_image?: string | null;
     price: number | null;
     stock: number | null;
     is_active: boolean;
@@ -124,47 +124,62 @@ const breadcrumbs: BreadcrumbItem[] = [
 ];
 
 export default function ProductList() {
-    const [rows, setRows] = useState<Product[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [rows, setRows] = useState<Product[]>([]); // products for table
+
+    const [loading, setLoading] = useState(true); // table loading state
+
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const [paginationModel, setPaginationModel] = useState({ pageSize: 10, page: 0 });
     const [darkMode, setDarkMode] = useState(false);
     const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
-    const [nameFilter, setNameFilter] = useState('');
-    const [minPriceFilter, setMinPriceFilter] = useState<number | ''>('');
-    const [maxPriceFilter, setMaxPriceFilter] = useState<number | ''>('');
-    const [skuFilter, setSkuFilter] = useState('');
-    const [categoryFilter, setCategoryFilter] = useState<string | number>('');
-    const [activeFilter, setActiveFilter] = useState<'any' | '1' | '0'>('any');
-    const [filtersOpen, setFiltersOpen] = useState(false);
-    // Snapshot to allow restoring table to previous state when resetting filters
-    const [prevRows, setPrevRows] = useState<Product[] | null>(null);
-    const [prevPaginationModel, setPrevPaginationModel] = useState<typeof paginationModel | null>(null);
-    const [prevSelectedIds, setPrevSelectedIds] = useState<number[] | null>(null);
 
-    const [viewDialogOpen, setViewDialogOpen] = useState(false);
-    const [selectedRow, setSelectedRow] = useState<Product | null>(null);
-    const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-    const [deleting, setDeleting] = useState(false);
-    const [createDialogOpen, setCreateDialogOpen] = useState(false);
-    const [createForm, setCreateForm] = useState<Partial<Product>>({ is_active: true });
-    const [creating, setCreating] = useState(false);
-    const [editDialogOpen, setEditDialogOpen] = useState(false);
-    const [editForm, setEditForm] = useState<Partial<Product>>({});
-    const [saving, setSaving] = useState(false);
+    // filter states
+    const [nameFilter, setNameFilter] = useState(''); // name search filter
+    const [minPriceFilter, setMinPriceFilter] = useState<number | ''>(''); // min price filter
+    const [maxPriceFilter, setMaxPriceFilter] = useState<number | ''>(''); // max price filter
+    const [skuFilter, setSkuFilter] = useState(''); // sku search filter
+    const [categoryFilter, setCategoryFilter] = useState<string | number>(''); // category filter
+    const [activeFilter, setActiveFilter] = useState<'any' | '1' | '0'>('any'); // active status filter
+    // drawer states
+    const [filtersOpen, setFiltersOpen] = useState(false); // filters drawer open
+    // Snapshot to allow restoring table to previous state when resetting filters
+    const [prevRows, setPrevRows] = useState<Product[] | null>(null); // previous rows
+    const [prevPaginationModel, setPrevPaginationModel] = useState<typeof paginationModel | null>(null); // previous pagination
+    const [prevSelectedIds, setPrevSelectedIds] = useState<number[] | null>(null); // previous selected ids
+
+    // view dialog states
+    const [viewDialogOpen, setViewDialogOpen] = useState(false); // view dialog open
+    const [selectedRow, setSelectedRow] = useState<Product | null>(null); // selected row for view dialog
+
+    // delete states
+    const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false); // confirm delete dialog
+    const [deleting, setDeleting] = useState(false); // deletion in progress
+
+    // separate states for create/edit dialogs
+    const [createDialogOpen, setCreateDialogOpen] = useState(false); // separate state for create dialog
+    const [editDialogOpen, setEditDialogOpen] = useState(false); // separate state for edit dialog
+
+    // product being edited
+    const [editProduct, setEditProduct] = useState<Product | null>(null); // product being edited
+
+    // snack state
     const [snackOpen, setSnackOpen] = useState(false);
     const [snackMessage, setSnackMessage] = useState('');
     const [snackSeverity, setSnackSeverity] = useState<'success' | 'error' | 'info' | 'warning'>('info');
 
+    // zoom image state
+    const [zoomImage, setZoomImage] = useState<string | null>(null);
+
+    // MUI theme and media query
+    const theme = useTheme();
+    const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
+    // function to show snack with message and severity
     const showSnack = (message: string, severity: 'success' | 'error' | 'info' | 'warning' = 'info') => {
         setSnackMessage(message);
         setSnackSeverity(severity);
         setSnackOpen(true);
     };
-
-    const theme = useTheme();
-    const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
-
+    //filter dialog - check if any filter is active
     const hasActiveFilters = !!(
         nameFilter ||
         skuFilter ||
@@ -173,203 +188,9 @@ export default function ProductList() {
         categoryFilter !== '' ||
         activeFilter !== 'any'
     );
-
-    // detect Tailwind dark mode
-    useEffect(() => {
-        setDarkMode(document.documentElement.classList.contains('dark'));
-    }, []);
-
-    // fetch products
-    useEffect(() => {
-        fetchProducts();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // fetch categories
-    useEffect(() => {
-        axios
-            .get('/api/categories')
-            .then((res) => {
-                // API may return { data: [...], total } or an array directly.
-                const payload = res?.data ?? res;
-                if (Array.isArray(payload)) setCategories(payload);
-                else if (Array.isArray(payload.data)) setCategories(payload.data);
-                else setCategories([]);
-            })
-            .catch((err) => {
-                const e = err as any;
-                console.error('Error fetching categories:', e?.message ?? e);
-                setCategories([]);
-            });
-    }, []);
-
-    const handleToggleRow = (id: number) => {
-        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-    };
-
-    const handleToggleAll = () => {
-        setSelectedIds(selectedIds.length === rows.length ? [] : rows.map((row) => row.id));
-    };
-
-    const handleViewSelected = () => {
-        const selectedProducts = rows.filter((row) => selectedIds.includes(row.id));
-        if (!selectedProducts.length) {
-            showSnack('No products selected!', 'info');
-            return;
-        }
-        showSnack('Selected products: ' + selectedProducts.map((p) => p.id).join(', '), 'info');
-    };
-
-    const handleOpenViewDialog = (row: Product) => {
-        setSelectedRow(row);
-        setViewDialogOpen(true);
-    };
-
-    const handleOpenEditDialog = (row: Product) => {
-        // map category name (from row) to category id if possible
-        const categoryObj = categories.find((c) => c.name === row.category);
-        setEditForm({ ...row, category_id: categoryObj ? categoryObj.id : null });
-        setEditDialogOpen(true);
-    };
-
-    const handleCloseEditDialog = () => {
-        setEditDialogOpen(false);
-        setTimeout(() => setEditForm({}), 200);
-    };
-
-    const handleSaveEdit = async () => {
-        if (!editForm || !editForm.id) return;
-        setSaving(true);
-        try {
-            const payload = {
-                name: editForm.name,
-                sku: editForm.sku?.trim() || 'N/A',
-                description: editForm.description?.trim() || 'N/A',
-                price: editForm.price,
-                stock: editForm.stock,
-                is_active: editForm.is_active,
-                category_id: editForm.category_id ?? null,
-            };
-            const res = await axios.patch(`/products/${editForm.id}`, payload);
-            // update local rows (simpler: refetch)
-            await fetchProducts();
-            setEditDialogOpen(false);
-            showSnack('Product updated successfully.', 'success');
-        } catch (err) {
-            const e = err as any;
-            showSnack(e?.response?.data?.message ?? e?.message ?? 'Failed to save product.', 'error');
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleCloseViewDialog = () => {
-        setViewDialogOpen(false);
-        setTimeout(() => setSelectedRow(null), 300);
-    };
-
-    const fetchProducts = async (
-        overrides: {
-            search?: string;
-            sku?: string;
-            min_price?: string | number;
-            max_price?: string | number;
-            category_id?: string | number;
-            is_active?: string;
-        } | null = null,
-    ) => {
-        setLoading(true);
-        try {
-            const params: any = {};
-
-            // prefer explicit overrides when provided
-            const useSearch = overrides && Object.prototype.hasOwnProperty.call(overrides, 'search') ? overrides.search : nameFilter;
-
-            const useSku = overrides && Object.prototype.hasOwnProperty.call(overrides, 'sku') ? overrides.sku : skuFilter;
-
-            const useMinPrice = overrides && Object.prototype.hasOwnProperty.call(overrides, 'min_price') ? overrides.min_price : minPriceFilter;
-
-            const useMaxPrice = overrides && Object.prototype.hasOwnProperty.call(overrides, 'max_price') ? overrides.max_price : maxPriceFilter;
-
-            const useCategory = overrides && Object.prototype.hasOwnProperty.call(overrides, 'category_id') ? overrides.category_id : categoryFilter;
-
-            const useActive = overrides && Object.prototype.hasOwnProperty.call(overrides, 'is_active') ? overrides.is_active : activeFilter;
-
-            // apply only if truthy / not default
-            if (useSearch) params.search = useSearch;
-            if (useSku) params.sku = useSku;
-            if (useMinPrice !== '') params.min_price = useMinPrice;
-            if (useMaxPrice !== '') params.max_price = useMaxPrice;
-            if (useCategory !== '') params.category_id = typeof useCategory === 'string' ? Number(useCategory) : useCategory;
-            if (useActive !== 'any') params.is_active = useActive === '1' ? 1 : 0;
-
-            const res = await axios.get('/api/products', { params });
-
-            const payload = res?.data ?? res;
-            let items: any[] = [];
-            if (Array.isArray(payload)) items = payload;
-            else if (payload && Array.isArray(payload.data)) items = payload.data;
-            else if (payload && payload.id) items = [payload];
-            else if (payload && payload.data && payload.data.id) items = [payload.data];
-
-            setRows(items);
-        } catch (err) {
-            const e = err as any;
-            console.error('Error fetching products:', e?.message ?? e);
-            showSnack('Failed to fetch products', 'error');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleConfirmDelete = async () => {
-        if (!selectedIds.length) return;
-        setDeleting(true);
-        try {
-            await axios.post('/products/delete', { ids: selectedIds });
-
-            // refetch products and clear selection
-            await fetchProducts();
-            setSelectedIds([]);
-            setConfirmDeleteOpen(false);
-            showSnack('Selected products deleted successfully.', 'success');
-        } catch (err) {
-            const e = err as any;
-            console.error('Error deleting products:', e);
-            // try to show server error message if available
-            const serverMessage = e?.response?.data?.message ?? e?.message ?? 'Failed to delete selected products.';
-            showSnack(serverMessage, 'error');
-        } finally {
-            setDeleting(false);
-        }
-    };
-
-    const handleCreateProduct = async () => {
-        setCreating(true);
-        try {
-            const payload = {
-                name: createForm.name,
-                sku: createForm.sku?.trim() || 'N/A',
-                description: createForm.description?.trim() || 'N/A',
-                price: createForm.price,
-                stock: createForm.stock ?? 0,
-                is_active: createForm.is_active ?? true,
-                category_id: createForm.category_id ?? null,
-            };
-
-            await axios.post('/products', payload);
-            await fetchProducts();
-            setCreateDialogOpen(false);
-            setCreateForm({ is_active: true, stock: 0 });
-            showSnack('Product created successfully.', 'success');
-        } catch (err) {
-            const e = err as any;
-            showSnack(e?.response?.data?.message ?? e?.message ?? 'Failed to create product.', 'error');
-        } finally {
-            setCreating(false);
-        }
-    };
-
+    // create MUI theme for dialogs based on dark mode
+    const dialogTheme = darkMode ? createTheme({ palette: { mode: 'dark' } }) : createTheme({ palette: { mode: 'light' } });
+    // define columns for DataGrid
     const columns: GridColDef<Product>[] = [
         {
             field: 'select',
@@ -389,7 +210,23 @@ export default function ProductList() {
                 <Checkbox checked={selectedIds.includes(params.row.id)} onChange={() => handleToggleRow(params.row.id)} />
             ),
         },
-        { field: 'name', headerName: 'Name', flex: 1 },
+        {
+            field: 'product_image',
+            headerName: 'Image',
+            width: 100,
+            renderCell: (params) =>
+                params.value ? (
+                    <img
+                        src={params.value}
+                        alt="Product"
+                        className="h-12 w-12 cursor-pointer rounded object-cover hover:opacity-80"
+                        onClick={() => setZoomImage(params.value)}
+                    />
+                ) : (
+                    '—'
+                ),
+        },
+        { field: 'name', headerName: 'Name', flex: 1, minWidth: 200 },
         { field: 'sku', headerName: 'SKU', width: 120 },
         { field: 'price', headerName: 'Price', width: 120, type: 'number' },
         /* { field: 'stock', headerName: 'Stock', width: 120, type: 'number' }, */
@@ -431,10 +268,136 @@ export default function ProductList() {
             ),
         },
     ];
-    const dialogTheme = darkMode ? createTheme({ palette: { mode: 'dark' } }) : createTheme({ palette: { mode: 'light' } });
+
+    // detect Tailwind dark mode
+    useEffect(() => {
+        setDarkMode(document.documentElement.classList.contains('dark'));
+    }, []);
+    // fetch products for table
+    useEffect(() => {
+        fetchProducts();
+    }, []);
+    // fetch categories for category filter
+    const handleToggleRow = (id: number) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    };
+    // toggle all rows
+    const handleToggleAll = () => {
+        setSelectedIds(selectedIds.length === rows.length ? [] : rows.map((row) => row.id));
+    };
+    // open view dialog and set selected row
+    const handleOpenViewDialog = (row: Product) => {
+        setSelectedRow(row);
+        setViewDialogOpen(true);
+    };
+    // open edit dialog and set product to edit
+    const handleOpenEditDialog = (row: Product) => {
+        // map category name (from row) to category id if possible
+        const categoryObj = categories.find((c) => c.name === row.category);
+        setEditProduct({
+            ...row,
+            category_id: categoryObj ? categoryObj.id : null,
+        });
+        setEditDialogOpen(true);
+    };
+    // close view dialog and clear selected row after animation
+    const handleCloseViewDialog = () => {
+        setViewDialogOpen(false);
+        setTimeout(() => setSelectedRow(null), 300);
+    };
+
+    // fetch products function with optional overrides for filters
+    const fetchProducts = async (
+        overrides: {
+            search?: string;
+            sku?: string;
+            min_price?: string | number;
+            max_price?: string | number;
+            category_id?: string | number;
+            is_active?: string;
+        } | null = null,
+    ) => {
+        setLoading(true);
+        try {
+            const params: any = {};
+
+            // prefer explicit overrides when provided
+            const useSearch = overrides && Object.prototype.hasOwnProperty.call(overrides, 'search') ? overrides.search : nameFilter;
+
+            const useSku = overrides && Object.prototype.hasOwnProperty.call(overrides, 'sku') ? overrides.sku : skuFilter;
+
+            const useMinPrice = overrides && Object.prototype.hasOwnProperty.call(overrides, 'min_price') ? overrides.min_price : minPriceFilter;
+
+            const useMaxPrice = overrides && Object.prototype.hasOwnProperty.call(overrides, 'max_price') ? overrides.max_price : maxPriceFilter;
+
+            const useCategory = overrides && Object.prototype.hasOwnProperty.call(overrides, 'category_id') ? overrides.category_id : categoryFilter;
+
+            const useActive = overrides && Object.prototype.hasOwnProperty.call(overrides, 'is_active') ? overrides.is_active : activeFilter;
+
+            // apply only if truthy / not default
+            if (useSearch) params.search = useSearch;
+            if (useSku) params.sku = useSku;
+            if (useMinPrice !== '') params.min_price = useMinPrice;
+            if (useMaxPrice !== '') params.max_price = useMaxPrice;
+            if (useCategory !== '') params.category_id = typeof useCategory === 'string' ? Number(useCategory) : useCategory;
+            if (useActive !== 'any') params.is_active = useActive === '1' ? 1 : 0;
+
+            // fetch products
+            const res = await axios.get('/api/products', { params });
+
+            const payload = res?.data ?? res;
+            let items: any[] = [];
+            if (Array.isArray(payload)) items = payload;
+            else if (payload && Array.isArray(payload.data)) items = payload.data;
+            else if (payload && payload.id) items = [payload];
+            else if (payload && payload.data && payload.data.id) items = [payload.data];
+
+            const mappedItems = items.map((item) => ({
+                ...item,
+                product_image: item.product_image
+                    ? item.product_image.startsWith('http')
+                        ? item.product_image
+                        : `/storage/${item.product_image}`
+                    : null,
+            }));
+
+            setRows(mappedItems);
+        } catch (err) {
+            const e = err as any;
+            console.error('Error fetching products:', e?.message ?? e);
+            showSnack('Failed to fetch products', 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+    // handle confirm delete
+    const handleConfirmDelete = async () => {
+        if (!selectedIds.length) return;
+        setDeleting(true);
+        try {
+            await axios.post('/products/delete', { ids: selectedIds });
+
+            // refetch products and clear selection
+            await fetchProducts();
+            setSelectedIds([]);
+            setConfirmDeleteOpen(false);
+            showSnack('Selected products deleted successfully.', 'success');
+        } catch (err) {
+            const e = err as any;
+            console.error('Error deleting products:', e);
+            // try to show server error message if available
+            const serverMessage = e?.response?.data?.message ?? e?.message ?? 'Failed to delete selected products.';
+            showSnack(serverMessage, 'error');
+        } finally {
+            setDeleting(false);
+        }
+    };
+
+    // main render
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title="Product List" />
+            {/* main content area */}
             <div className="flex h-full flex-1 flex-col gap-4 overflow-x-auto rounded-xl p-4">
                 <div className="relative flex-1 rounded-xl md:min-h-min dark:border-sidebar-border">
                     <ThemeProvider theme={getBWDataGridTheme(darkMode)}>
@@ -481,13 +444,49 @@ export default function ProductList() {
                 </div>
             </div>
 
-            {/* View Dialog with Dark Theme */}
+            {/* Edit Dialog */}
+            <ProductDialog
+                open={editDialogOpen}
+                onClose={() => setEditDialogOpen(false)}
+                onSaved={fetchProducts}
+                fullScreen={fullScreen}
+                dialogTheme={dialogTheme}
+                showSnack={showSnack}
+                zoomImage={setZoomImage}
+                product={editProduct}
+            />
+
+            {/* Create Dialog */}
+            <ProductDialog
+                open={createDialogOpen}
+                onClose={() => setCreateDialogOpen(false)}
+                onSaved={fetchProducts}
+                fullScreen={fullScreen}
+                dialogTheme={dialogTheme}
+                showSnack={showSnack}
+                zoomImage={setZoomImage}
+                product={null}
+            />
+
+            {/* View Dialog*/}
             <ThemeProvider theme={dialogTheme}>
                 <Dialog open={viewDialogOpen} onClose={handleCloseViewDialog} fullScreen={fullScreen} maxWidth="sm" fullWidth>
                     <DialogTitle>Product Details</DialogTitle>
                     <DialogContent dividers>
                         {selectedRow && (
                             <div className="gap-1 space-y-2">
+                                <Typography sx={{ margin: 1 }}>
+                                    {selectedRow.product_image ? (
+                                        <img
+                                            src={selectedRow.product_image}
+                                            alt="Product"
+                                            className="h-40 w-40 cursor-pointer rounded object-cover hover:opacity-80"
+                                            onClick={() => setZoomImage(selectedRow.product_image || '')}
+                                        />
+                                    ) : (
+                                        <span className="text-gray-400 italic">No image available</span>
+                                    )}
+                                </Typography>
                                 <Typography className="rounded-md bg-[#e9e9e9] p-2 dark:bg-[#363636]" sx={{ margin: 1 }}>
                                     <strong>Name:</strong> {selectedRow.name}
                                 </Typography>
@@ -616,190 +615,6 @@ export default function ProductList() {
                 </Drawer>
             </ThemeProvider>
 
-            {/* Edit Dialog */}
-            <ThemeProvider theme={dialogTheme}>
-                <Dialog open={editDialogOpen} onClose={handleCloseEditDialog} fullScreen={fullScreen} maxWidth="sm" fullWidth>
-                    <DialogTitle>Edit Product</DialogTitle>
-                    <DialogContent dividers>
-                        <div className="mt-1 space-y-3">
-                            <TextField
-                                sx={{ mt: 2 }}
-                                fullWidth
-                                label="Name (required)"
-                                value={editForm.name ?? ''}
-                                onChange={(e) => setEditForm((s) => ({ ...s, name: e.target.value }))}
-                            />
-                            <TextField
-                                sx={{ mt: 2 }}
-                                fullWidth
-                                label="SKU"
-                                value={editForm.sku ?? ''}
-                                onChange={(e) => setEditForm((s) => ({ ...s, sku: e.target.value }))}
-                            />
-                            <TextField
-                                sx={{ mt: 2 }}
-                                fullWidth
-                                label="Description"
-                                value={editForm.description ?? ''}
-                                onChange={(e) => setEditForm((s) => ({ ...s, description: e.target.value }))}
-                            />
-                            <div className="flex gap-2">
-                                <TextField
-                                    sx={{ mt: 2 }}
-                                    type="number"
-                                    label="Price (required)"
-                                    value={editForm.price ?? ''}
-                                    onChange={(e) =>
-                                        setEditForm((s) => ({
-                                            ...s,
-                                            price: e.target.value === '' ? null : Number(e.target.value),
-                                        }))
-                                    }
-                                />
-                            </div>
-                            <FormControl fullWidth sx={{ mt: 1 }}>
-                                <InputLabel id="category-label">Category (required)</InputLabel>
-                                <Select
-                                    labelId="category-label"
-                                    value={editForm.category_id ?? ''}
-                                    label="Category (required)"
-                                    onChange={(e) => setEditForm((s) => ({ ...s, category_id: Number(e.target.value) }))}
-                                >
-                                    <MenuItem value="">-</MenuItem>
-                                    {categories.map((c) => (
-                                        <MenuItem key={c.id} value={c.id}>
-                                            {c.name}
-                                        </MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                            <FormControlLabel
-                                sx={{ mt: 1 }}
-                                control={
-                                    <Checkbox
-                                        checked={!!editForm.is_active}
-                                        onChange={(e) => setEditForm((s) => ({ ...s, is_active: e.target.checked }))}
-                                    />
-                                }
-                                label="Active"
-                            />
-                        </div>
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={handleCloseEditDialog} disabled={saving}>
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleSaveEdit}
-                            variant="contained"
-                            disabled={saving}
-                            color="primary"
-                            startIcon={saving ? <CircularProgress size={18} /> : <Edit size={16} />}
-                        >
-                            {saving ? 'Saving...' : 'Save'}
-                        </Button>
-                    </DialogActions>
-                </Dialog>
-            </ThemeProvider>
-
-            {/* Create Dialog */}
-            <ThemeProvider theme={dialogTheme}>
-                <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} fullScreen={fullScreen} maxWidth="sm" fullWidth>
-                    <DialogTitle>Create Product</DialogTitle>
-                    <DialogContent dividers>
-                        <div className="mt-1 space-y-3">
-                            <TextField
-                                sx={{ mt: 2 }}
-                                fullWidth
-                                label="Name (required)"
-                                value={createForm.name ?? ''}
-                                onChange={(e) => setCreateForm((s) => ({ ...s, name: e.target.value }))}
-                            />
-                            <TextField
-                                sx={{ mt: 2 }}
-                                fullWidth
-                                label="SKU"
-                                value={createForm.sku ?? ''}
-                                onChange={(e) => setCreateForm((s) => ({ ...s, sku: e.target.value }))}
-                            />
-                            <TextField
-                                sx={{ mt: 2 }}
-                                fullWidth
-                                label="Description"
-                                value={createForm.description ?? ''}
-                                onChange={(e) => setCreateForm((s) => ({ ...s, description: e.target.value }))}
-                            />
-                            <div className="flex gap-2">
-                                <TextField
-                                    sx={{ mt: 2 }}
-                                    type="number"
-                                    label="Price (required)"
-                                    value={createForm.price ?? ''} // keep blank if not set
-                                    onChange={(e) =>
-                                        setCreateForm((s) => ({
-                                            ...s,
-                                            price: e.target.value === '' ? null : Number(e.target.value),
-                                        }))
-                                    }
-                                />
-                                <TextField
-                                    sx={{ mt: 2 }}
-                                    type="number"
-                                    label="Stock"
-                                    value={createForm.stock ?? ''}
-                                    onChange={(e) =>
-                                        setCreateForm((s) => ({
-                                            ...s,
-                                            stock: e.target.value === '' ? null : Number(e.target.value),
-                                        }))
-                                    }
-                                />
-                            </div>
-                            <FormControl fullWidth sx={{ mt: 1 }}>
-                                <InputLabel id="create-category-label">Category (required)</InputLabel>
-                                <Select
-                                    labelId="create-category-label"
-                                    value={createForm.category_id ?? ''}
-                                    label="Category (required)"
-                                    onChange={(e) => setCreateForm((s) => ({ ...s, category_id: Number(e.target.value) }))}
-                                >
-                                    <MenuItem value="">-</MenuItem>
-                                    {categories.map((c) => (
-                                        <MenuItem key={c.id} value={c.id}>
-                                            {c.name}
-                                        </MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                            <FormControlLabel
-                                sx={{ mt: 1 }}
-                                control={
-                                    <Checkbox
-                                        checked={!!createForm.is_active}
-                                        onChange={(e) => setCreateForm((s) => ({ ...s, is_active: e.target.checked }))}
-                                    />
-                                }
-                                label="Active"
-                            />
-                        </div>
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setCreateDialogOpen(false)} disabled={creating}>
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleCreateProduct}
-                            variant="contained"
-                            disabled={creating}
-                            color="primary"
-                            startIcon={creating ? <CircularProgress size={18} /> : <Plus size={16} />}
-                        >
-                            {creating ? 'Creating...' : 'Create'}
-                        </Button>
-                    </DialogActions>
-                </Dialog>
-            </ThemeProvider>
-
             {/* Confirm Delete Dialog */}
             <ThemeProvider theme={dialogTheme}>
                 <Dialog open={confirmDeleteOpen} onClose={() => setConfirmDeleteOpen(false)} fullScreen={fullScreen} maxWidth="xs" fullWidth>
@@ -821,6 +636,22 @@ export default function ProductList() {
                     </DialogActions>
                 </Dialog>
             </ThemeProvider>
+
+            {/*Zoom Dialog */}
+            <Dialog open={!!zoomImage} onClose={() => setZoomImage(null)} maxWidth="md">
+                <DialogContent className="flex justify-center bg-black">
+                    {zoomImage && (
+                        <img
+                            src={zoomImage}
+                            alt="Zoomed Product"
+                            className="max-h-[80vh] rounded-lg object-contain"
+                            onClick={() => setZoomImage(null)}
+                        />
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Snackbar/Alert */}
             <Snackbar
                 open={snackOpen}
                 autoHideDuration={4000}
